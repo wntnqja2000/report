@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>개인 도장 만들기</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="min-h-screen bg-neutral-100 flex items-center justify-center p-4 font-sans">
+
+    <div class="bg-white rounded-2xl shadow-xl p-8 w-full max-w-md flex flex-col items-center">
+        
+        <!-- Header -->
+        <div class="flex items-center gap-3 mb-6">
+            <div class="bg-red-50 p-3 rounded-full">
+                <i data-lucide="stamp" class="w-8 h-8 text-red-600"></i>
+            </div>
+            <h1 class="text-2xl font-bold text-gray-800">개인 도장 만들기</h1>
+        </div>
+
+        <!-- Canvas Preview -->
+        <div class="relative mb-8 bg-[url('https://transparenttextures.com/patterns/cubes.png')] bg-gray-50 p-6 rounded-xl border border-gray-200 shadow-inner flex justify-center">
+            <canvas id="stampCanvas" width="200" height="320" class="drop-shadow-md" style="width: 200px; height: 320px;"></canvas>
+        </div>
+
+        <!-- Input Form -->
+        <div class="w-full mb-6">
+            <label for="nameInput" class="block text-sm font-medium text-gray-700 mb-2">
+                기하학 패턴으로 변환할 이름
+            </label>
+            <input
+                id="nameInput"
+                type="text"
+                placeholder="홍길동"
+                maxlength="6"
+                class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition-all text-center text-lg tracking-widest"
+            />
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex w-full gap-3">
+            <button id="clearBtn" class="flex-1 flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-3 px-4 rounded-lg transition-colors">
+                <i data-lucide="trash-2" class="w-5 h-5"></i>
+                지우기
+            </button>
+            <button id="downloadBtn" class="flex-[2] flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 disabled:bg-red-300 disabled:cursor-not-allowed text-white font-medium py-3 px-4 rounded-lg transition-colors shadow-sm">
+                <i data-lucide="download" class="w-5 h-5"></i>
+                투명 배경으로 다운로드
+            </button>
+        </div>
+        
+        <p class="mt-4 text-xs text-gray-400 text-center">
+            실제 글자 획을 분석하여 기하학적인 모자이크 패턴으로 변환합니다.<br/>
+            (추상적이지만 읽을 수 있습니다.)
+        </p>
+
+    </div>
+
+    <script>
+        // Lucide 아이콘 초기화
+        lucide.createIcons();
+
+        // DOM 요소 가져오기
+        const canvas = document.getElementById('stampCanvas');
+        const ctx = canvas.getContext('2d');
+        const nameInput = document.getElementById('nameInput');
+        const clearBtn = document.getElementById('clearBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        // 시드 기반 난수 생성기
+        const pseudoRandom = (seed) => {
+            let value = seed;
+            return function() {
+                value = (value * 9301 + 49297) % 233280;
+                return value / 233280;
+            };
+        };
+
+        // 도장 그리기 함수
+        const drawStamp = () => {
+            const width = canvas.width;
+            const height = canvas.height;
+            const name = nameInput.value;
+            
+            // 버튼 상태 업데이트
+            downloadBtn.disabled = !name;
+            
+            // 도장 색상
+            const stampColor = '#D1180B';
+
+            // 캔버스 초기화
+            ctx.clearRect(0, 0, width, height);
+
+            // 1. 타원형 테두리 그리기 (이중 선)
+            ctx.strokeStyle = stampColor;
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.ellipse(width / 2, height / 2, width / 2 - 12, height / 2 - 12, 0, 0, 2 * Math.PI);
+            ctx.stroke();
+            
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(width / 2, height / 2, width / 2 - 24, height / 2 - 24, 0, 0, 2 * Math.PI);
+            ctx.stroke();
+
+            if (!name) return;
+
+            // --- 오프스크린 캔버스에 텍스트 먼저 그리기 ---
+            const offCanvas = document.createElement('canvas');
+            offCanvas.width = width;
+            offCanvas.height = height;
+            const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+
+            const maxFontSize = 75;
+            const calculatedFontSize = 230 / Math.max(name.length, 1);
+            const fontSize = Math.min(maxFontSize, calculatedFontSize);
+            
+            offCtx.font = `900 ${fontSize}px "Malgun Gothic", "Apple SD Gothic Neo", "Dotum", sans-serif`;
+            offCtx.textAlign = 'center';
+            offCtx.textBaseline = 'middle';
+            offCtx.fillStyle = 'black';
+            offCtx.strokeStyle = 'black';
+            offCtx.lineWidth = Math.max(2, fontSize * 0.1);
+
+            const chars = name.split('');
+            const lineSpacing = fontSize * 1.1;
+            const totalHeight = lineSpacing * (chars.length - 1);
+            const startY = (height - totalHeight) / 2;
+
+            chars.forEach((char, index) => {
+                const yPos = startY + index * lineSpacing;
+                offCtx.fillText(char, width / 2, yPos);
+                offCtx.strokeText(char, width / 2, yPos);
+            });
+
+            // 픽셀 데이터 읽기
+            const imgData = offCtx.getImageData(0, 0, width, height).data;
+
+            // 2. 메인 캔버스에 픽셀 데이터를 기하학적 블록으로 변환하여 그리기
+            ctx.fillStyle = stampColor;
+            const gridSize = Math.max(4, Math.floor(fontSize / 10)); 
+            
+            for (let y = 0; y < height; y += gridSize) {
+                for (let x = 0; x < width; x += gridSize) {
+                    const sampleX = Math.min(width - 1, Math.floor(x + gridSize / 2));
+                    const sampleY = Math.min(height - 1, Math.floor(y + gridSize / 2));
+                    const i = (sampleY * width + sampleX) * 4;
+                    
+                    if (imgData[i + 3] > 100) {
+                        const rng = pseudoRandom(x * 123 + y * 456 + name.charCodeAt(0));
+                        const shapeType = Math.floor(rng() * 5);
+                        
+                        ctx.save();
+                        ctx.translate(sampleX, sampleY);
+                        
+                        const s = gridSize * 1.4; 
+                        
+                        ctx.beginPath();
+                        if (shapeType === 0) {
+                            ctx.fillRect(-s/2, -s/2, s, s);
+                        } else if (shapeType === 1) {
+                            ctx.fillRect(-s/2, -s/4, s, s/2);
+                        } else if (shapeType === 2) {
+                            ctx.fillRect(-s/4, -s/2, s/2, s);
+                        } else if (shapeType === 3) {
+                            ctx.moveTo(0, -s/2); ctx.lineTo(s/2, 0); ctx.lineTo(0, s/2); ctx.lineTo(-s/2, 0);
+                            ctx.fill();
+                        } else {
+                            ctx.fillRect(-s/3, -s/8, s/(1.5), s/4);
+                            ctx.fillRect(-s/8, -s/3, s/4, s/(1.5));
+                        }
+                        
+                        ctx.restore();
+                    }
+                }
+            }
+
+            // 3. 빈티지한 거친 질감(텍스처) 효과 추가
+            ctx.globalCompositeOperation = 'destination-out';
+            for (let i = 0; i < 800; i++) {
+                const rx = Math.random() * width;
+                const ry = Math.random() * height;
+                const rw = Math.random() * 2.5;
+                const rh = Math.random() * 2.5;
+                ctx.fillStyle = `rgba(0, 0, 0, ${Math.random() * 0.6 + 0.2})`;
+                ctx.fillRect(rx, ry, rw, rh);
+            }
+            ctx.globalCompositeOperation = 'source-over';
+        };
+
+        // 이벤트 리스너 등록
+        nameInput.addEventListener('input', drawStamp);
+
+        clearBtn.addEventListener('click', () => {
+            nameInput.value = '';
+            drawStamp();
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            const name = nameInput.value;
+            if (!name) return;
+
+            const dataUrl = canvas.toDataURL('image/png');
+            const link = document.createElement('a');
+            link.href = dataUrl;
+            link.download = `${name}_도장.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+
+        // 초기 화면 설정 (폰트 로드 후 도장 그리기)
+        document.fonts.ready.then(() => {
+            drawStamp();
+        });
+    </script>
+</body>
+</html>
